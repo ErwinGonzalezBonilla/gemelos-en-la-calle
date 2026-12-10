@@ -1952,8 +1952,7 @@ class Juego:
         self.f_enorme = pygame.font.Font(None, 150)
         self.cohetes = []
         self.record = cargar_record()
-        self.estado = "dedicatoria"
-        self.t_ded = 0
+        self.estado = "portada"
         self.portada = None
         self.elegido = 0
         self.modo = 1            # 1 = un jugador, 2 = los dos gemelos por turnos
@@ -2142,11 +2141,7 @@ class Juego:
                 self.der = True
             if ev.key == pygame.K_m and self.estado in ("jugando", "pausa", "menu", "portada", "turno"):
                 self.sonido.alternar()
-            if self.estado == "dedicatoria":
-                if ev.key in (pygame.K_SPACE, pygame.K_RETURN) and self.t_ded > 60:
-                    self.estado = "portada"
-                    self.t = 0
-            elif self.estado == "portada":
+            if self.estado == "portada":
                 if ev.key in (pygame.K_SPACE, pygame.K_RETURN):
                     self.estado = "menu"
             elif self.estado == "menu":
@@ -3404,38 +3399,6 @@ class Juego:
             self.panel(s, r, 200)
             self.texto(s, "Pulsa ESPACIO para empezar", self.f_media, (255, 220, 80), centro=r.center, sombra=False)
 
-    DEDICATORIA = [("¡Hola, hermanos!", "grande", (255, 210, 50)),
-                   ("Aquí tienen un videojuego que programé", "media", BLANCO),
-                   ("inspirado en ustedes, los gemelos.", "media", BLANCO),
-                   ("Es mi regalo de Navidad para ustedes.", "media", BLANCO),
-                   ("¡Espero que les guste!", "media", (255, 210, 50)),
-                   ("", "media", BLANCO),
-                   ("Con cariño, su hermano Erwin", "media", (190, 230, 255)),
-                   ("Navidad 2026", "peque", (190, 230, 255))]
-
-    def dibujar_dedicatoria(self, s):
-        self.t_ded += 1
-        k = self.t_ded
-        if self.portada is None:
-            self.portada = cargar_imagen(base64.b64decode(PORTADA)).convert()
-        s.blit(self.portada, (0, 0))
-        self.capa(s, 215)
-        # copos de nieve navideños
-        for i in range(60):
-            x = (i * 97 + math.sin(k * 0.02 + i) * 20) % ANCHO
-            y = (i * 53 + k * (0.6 + (i % 5) * 0.25)) % ALTO
-            pygame.draw.circle(s, (235, 240, 255), (int(x), int(y)), 1 + i % 3)
-        y = 70
-        retardo = 10
-        for txt, tam, col in self.DEDICATORIA:
-            fuente = {"grande": self.f_grande, "media": self.f_media, "peque": self.f_peque}[tam]
-            if txt:
-                self.texto_maquina(s, txt, fuente, col, (ANCHO / 2, y), k - retardo, 1.2)
-                retardo += len(txt) / 1.2 + 12
-            y += 52 if tam == "grande" else 36
-        if k > retardo and (self.t // 30) % 2 == 0:
-            self.texto(s, "Pulsa ESPACIO", self.f_peque, (255, 220, 80), topright=(ANCHO - 16, ALTO - 30))
-
     # ------------------------------------------------- pantalla táctil ----
     def botones_tactiles(self):
         """Botones según lo que se está haciendo: (centro, radio, tecla, etiqueta, icono)."""
@@ -3550,9 +3513,6 @@ class Juego:
         self.dibujar_botones(s)
 
     def _dibujar(self, s):
-        if self.estado == "dedicatoria":
-            self.dibujar_dedicatoria(s)
-            return
         if self.estado == "portada":
             self.dibujar_portada(s)
             return
