@@ -4252,6 +4252,49 @@ def aviso(txt):
         print("[gemelos]", txt)
 
 
+# En el navegador el sonido sale por un AudioContext que el navegador deja "suspendido"
+# hasta que el jugador toca la página (y a veces lo vuelve a suspender: iPad, pestaña en
+# segundo plano...). Mientras está suspendido no suena NADA: ni música ni efectos.
+# Esto lo reactiva en cada toque, clic o tecla, y también cada segundo por si el navegador
+# ya lo permite. En iPhone/iPad además pide que suene aunque esté el modo silencio.
+JS_DESBLOQUEAR_AUDIO = """
+(function () {
+  if (window.__gemelos_audio) return;
+  window.__gemelos_audio = 1;
+  try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+  function despertar() {
+    try {
+      var c = window.Module && Module.SDL2 && Module.SDL2.audioContext;
+      if (c && c.state !== "running") { var p = c.resume(); if (p && p.catch) p.catch(function () {}); }
+    } catch (e) {}
+  }
+  ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "click", "keydown", "keyup"]
+    .forEach(function (t) { window.addEventListener(t, despertar, true); });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) despertar(); });
+  setInterval(despertar, 1000);
+  despertar();
+})();
+"""
+
+
+def desbloquear_audio_web():
+    try:
+        import platform
+        platform.window.eval(JS_DESBLOQUEAR_AUDIO)
+        aviso("audio: desbloqueador listo")
+    except Exception as e:
+        aviso("audio: no se pudo preparar el desbloqueo: %r" % e)
+
+
+def estado_audio_web():
+    try:
+        import platform
+        return str(platform.window.eval(
+            "(window.Module && Module.SDL2 && Module.SDL2.audioContext) ? Module.SDL2.audioContext.state : 'sin contexto'"))
+    except Exception as e:
+        return "desconocido (%r)" % e
+
+
 async def main():
     aviso("1 iniciando pygame")
     if EN_WEB:
@@ -4260,6 +4303,8 @@ async def main():
     else:
         pygame.mixer.pre_init(22050, -16, 1, 512)
     pygame.init()
+    if EN_WEB:
+        desbloquear_audio_web()
     aviso("2 creando ventana")
     if EN_WEB:
         agrandar_lienzo()
@@ -4290,7 +4335,8 @@ async def main():
                 juego.sonido._crear_musicas()
             except Exception as e:
                 aviso("error en la música: %r" % e)
-            aviso("7 música lista")
+            aviso("7 música lista (%s) · audio del navegador: %s"
+                  % (", ".join(juego.sonido.musicas) or "ninguna", estado_audio_web()))
         for ev in pygame.event.get():
             if not juego.evento_raton_o_dedo(ev) and not EN_WEB:
                 seguir = False
