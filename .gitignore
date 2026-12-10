@@ -1,1 +1,4 @@
-﻿build/web-cache/
+build/web-cache/
+.playwright-mcp/
+capturas/
+__pycache__/

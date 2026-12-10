@@ -3218,6 +3218,8 @@ class Juego:
 
     # -------------------------------------------------------- dibujo ----
     def texto(self, s, txt, fuente, color, centro=None, topleft=None, topright=None, sombra=True):
+        if getattr(self, "tactil", False):
+            txt = texto_tactil(txt)
         img = fuente.render(txt, True, color)
         r = img.get_rect()
         if centro:
@@ -3436,38 +3438,39 @@ class Juego:
 
     # ------------------------------------------------- pantalla táctil ----
     def botones_tactiles(self):
-        """Botones según lo que se está haciendo: (centro, radio, tecla, texto)."""
+        """Botones según lo que se está haciendo: (centro, radio, tecla, etiqueta, icono)."""
         K = pygame
         e = self.estado
         if e == "menu":
-            return [((70, 330), 38, K.K_LEFT, "<"), ((170, 330), 38, K.K_RIGHT, ">"),
-                    ((800, 330), 38, K.K_DOWN, "1 o 2"), ((895, 330), 44, K.K_SPACE, "JUGAR")]
+            return [((56, 338), 38, K.K_LEFT, "GEMELO", "izq"), ((140, 338), 38, K.K_RIGHT, "GEMELO", "der"),
+                    ((893, 196), 36, K.K_DOWN, "1 O 2", "modo"), ((893, 318), 52, K.K_SPACE, "JUGAR", "jugar")]
         if e not in ("jugando", "pausa"):
             return []
-        b = [((ANCHO / 2, 372), 22, K.K_p, "II")]
+        b = [((588, 27), 21, K.K_p, "", "jugar" if e == "pausa" else "pausa")]
         vuelo = getattr(self, "vuelo", False)
         pelea = self.jefe is not None or self.fusion
         if vuelo:
-            b += [((55, 345), 32, K.K_LEFT, "<"), ((130, 345), 32, K.K_DOWN, "v"),
-                  ((205, 345), 32, K.K_RIGHT, ">"), ((130, 275), 32, K.K_UP, "^"),
-                  ((890, 335), 46, K.K_SPACE, "FUEGO")]
+            b += [((50, 340), 36, K.K_LEFT, "", "izq"), ((136, 340), 36, K.K_DOWN, "", "abajo"),
+                  ((222, 340), 36, K.K_RIGHT, "", "der"), ((136, 256), 36, K.K_UP, "", "arriba"),
+                  ((893, 318), 52, K.K_SPACE, "FUEGO", "energia")]
             return b
         if pelea:
-            b += [((55, 345), 32, K.K_LEFT, "<"), ((130, 345), 32, K.K_DOWN, "v"), ((205, 345), 32, K.K_RIGHT, ">")]
+            b += [((50, 340), 36, K.K_LEFT, "", "izq"), ((222, 340), 36, K.K_RIGHT, "", "der"),
+                  ((136, 340), 36, K.K_DOWN, "AGACHARSE", "abajo")]
         else:
-            b += [((75, 335), 42, K.K_DOWN, "v")]
-        b.append(((890, 335), 46, K.K_SPACE, "SALTAR"))
+            b += [((52, 336), 40, K.K_DOWN, "AGACHARSE", "abajo")]
+        b.append(((893, 318), 52, K.K_SPACE, "SALTAR", "saltar"))
         if self.nivel.get("laser"):
             if self.triple:
-                nombres = ("ESPADA", "BAZUCA", "ESPECIAL")
+                botones = (("ESPADA", "espada"), ("BAZUCA", "bazuca"), ("ESPECIAL", "especial"))
             elif self.fusion:
-                nombres = ("CAÑÓN", "PUÑO", "ESPECIAL")
+                botones = (("CAÑÓN", "bazuca"), ("PUÑO", "puno"), ("ESPECIAL", "especial"))
             else:
-                nombres = ("ENERGÍA", "GOLPE", "BOMBA")
-            b.append(((790, 355), 32, K.K_f, nombres[0]))
+                botones = (("ENERGÍA", "energia"), ("GOLPE", "puno"), ("BOMBA", "bomba"))
+            b.append(((780, 340), 38, K.K_f, *botones[0]))
             if self.nivel_idx >= 5:
-                b.append(((790, 280), 30, K.K_g, nombres[1]))
-            b.append(((880, 255), 30, K.K_b, nombres[2]))
+                b.append(((790, 228), 34, K.K_g, *botones[1]))
+            b.append(((900, 196), 34, K.K_b, *botones[2]))
         return b
 
     def tocar(self, dedo, x, y, abajo):
@@ -3476,10 +3479,13 @@ class Juego:
             self.dedos = {}
         if abajo:
             self.tactil = True
+            if self.en_boton_pantalla_completa(x, y):
+                return True             # de eso se encarga el navegador (necesita el toque "de verdad")
             tecla = None
-            for (bx, by), r, k, _ in self.botones_tactiles():
+            for (bx, by), r, k, *_ in self.botones_tactiles():
                 if (x - bx) ** 2 + (y - by) ** 2 <= (r + 12) ** 2:
                     tecla = k
+                    vibrar_web()
                     break
             if tecla is None and self.estado not in ("jugando", "menu"):
                 tecla = pygame.K_p if self.estado == "pausa" else pygame.K_SPACE   # tocar = continuar
@@ -3512,14 +3518,32 @@ class Juego:
     def dibujar_botones(self, s):
         if not getattr(self, "tactil", False):
             return
-        for (bx, by), r, k, txt in self.botones_tactiles():
-            apretado = k in getattr(self, "dedos", {}).values()
-            capa = pygame.Surface((r * 2 + 4, r * 2 + 4), pygame.SRCALPHA)
-            pygame.draw.circle(capa, (255, 255, 255, 120 if apretado else 55), (r + 2, r + 2), r)
-            pygame.draw.circle(capa, (255, 255, 255, 170), (r + 2, r + 2), r, 3)
-            s.blit(capa, (bx - r - 2, by - r - 2))
-            fuente = self.f_media if len(txt) <= 2 else self.f_peque
-            self.texto(s, txt, fuente, BLANCO, centro=(bx, by))
+        if not hasattr(self, "f_boton"):
+            self.f_boton = pygame.font.Font(None, 21)
+            self.f_boton.set_bold(True)
+        apretadas = set(getattr(self, "dedos", {}).values())
+        for (bx, by), r, k, etiqueta, icono in self.botones_tactiles():
+            dibujar_boton_tactil(s, bx, by, r, icono, k in apretadas, etiqueta, self.f_boton)
+        self.dibujar_boton_pantalla_completa(s)
+
+    # botón pequeño de pantalla completa (solo en el navegador de móvil/tablet)
+    @property
+    def BOTON_PC(self):
+        return (930, 28, 15) if self.estado == "menu" else (628, 27, 15)
+
+    def ver_boton_pantalla_completa(self):
+        return (EN_WEB and getattr(self, "tactil", False) and self.estado in ("menu", "jugando", "pausa")
+                and ESTADO_WEB["puede_completa"])
+
+    def en_boton_pantalla_completa(self, x, y):
+        bx, by, r = self.BOTON_PC
+        return self.ver_boton_pantalla_completa() and (x - bx) ** 2 + (y - by) ** 2 <= (r + 10) ** 2
+
+    def dibujar_boton_pantalla_completa(self, s):
+        if not self.ver_boton_pantalla_completa():
+            return
+        bx, by, r = self.BOTON_PC
+        dibujar_boton_tactil(s, bx, by, r, "salir_completa" if ESTADO_WEB["completa"] else "completa", False, "", None)
 
     def dibujar(self, s):
         self._dibujar(s)
@@ -4284,6 +4308,270 @@ def desbloquear_audio_web():
         aviso("audio: desbloqueador listo")
     except Exception as e:
         aviso("audio: no se pudo preparar el desbloqueo: %r" % e)
+    try:
+        import platform
+        platform.window.eval(JS_TACTIL)
+    except Exception as e:
+        aviso("táctil: no se pudo preparar: %r" % e)
+
+
+# ---------------------------------------------------- móvil y tablet (web) ----
+# Lo que el navegador sabe y pygame no: si la pantalla es táctil y si hay pantalla completa.
+ESTADO_WEB = {"tactil": False, "puede_completa": False, "completa": False}
+
+# Con pantalla táctil, los textos que hablan de teclas se cambian por estos.
+TEXTOS_TACTILES_EXACTOS = {
+    "ESPACIO": "TOCA",
+    "P para seguir  ·  ESC para volver al menú": "Toca la pantalla para seguir",
+    "Pulsa ESPACIO": "Toca para continuar",
+    "Pulsa ESPACIO para empezar": "Toca la pantalla para empezar",
+    "ESPACIO para seguir": "Toca para seguir",
+    "ESPACIO para jugar": "Toca para jugar",
+    "ESPACIO para empezar": "Toca JUGAR para empezar",
+    "ESPACIO para volver al inicio": "Toca para volver al inicio",
+    "ESPACIO saltar (2 veces = doble salto)   ·   FLECHA ABAJO agacharse":
+        "Toca SALTAR (2 veces = doble salto)   ·   AGACHARSE para esquivar",
+    "FLECHAS mover el jet  ·  mantén ESPACIO o F para disparar": "Flechas: mover el jet  ·  mantén FUEGO para disparar",
+    "FLECHAS mover · ESPACIO o F disparar": "Flechas: mover · FUEGO: disparar",
+    "F energía · B bomba · G golpe": "Toca ENERGÍA, GOLPE o BOMBA",
+    "F espada · G bazuca de fuego · B especial": "Toca ESPADA, BAZUCA o ESPECIAL",
+    "F cañón · G puñetazo · B especial": "Toca CAÑÓN, PUÑO o ESPECIAL",
+    "F onda de espada · G puñetazo · B ¡ataque especial!": "Toca ESPADA, BAZUCA o ¡ESPECIAL!",
+    "F cañón · G puñetazo gigante · B ¡ataque especial!": "Toca CAÑÓN, PUÑO o ¡ESPECIAL!",
+    "FLECHAS moverse · F energía · B bomba · G golpe": "Flechas: moverse · ENERGÍA · GOLPE · BOMBA",
+    "B: ¡ATAQUE ESPECIAL!": "ESPECIAL: ¡listo!",
+    "Bandadas: agáchate (FLECHA ABAJO) o haz doble salto": "Bandadas: toca AGACHARSE o haz doble salto",
+    "Pulsa F para disparar energía": "Toca ENERGÍA para disparar",
+    "ARRIBA/ABAJO modo · IZQ/DER gemelo": "Flechas: elegir gemelo · 1 O 2: jugadores",
+    "Por turnos · IZQ/DER quién empieza": "Por turnos · Flechas: quién empieza",
+}
+TEXTOS_TACTILES_PARTES = [
+    ("  ·  ESPACIO saltar · ABAJO agacharse · F energía · B bomba · G golpe · M sonido", ""),
+    ("ESPACIO: volver al inicio", "Toca para volver al inicio"),
+    ("ESPACIO: seguir los dos con 3 vidas", "Toca para seguir los dos con 3 vidas"),
+    ("   ·   M: menú", ""),
+    ("B: especial (", "Especial ("),
+]
+
+
+def texto_tactil(txt):
+    if txt in TEXTOS_TACTILES_EXACTOS:
+        return TEXTOS_TACTILES_EXACTOS[txt]
+    for viejo, nuevo in TEXTOS_TACTILES_PARTES:
+        if viejo in txt:
+            txt = txt.replace(viejo, nuevo)
+    return txt
+
+JS_TACTIL = """
+(function () {
+  if (window.__gemelos_tactil) return;
+  window.__gemelos_tactil = 1;
+  var mm = function (q) { return !!(window.matchMedia && window.matchMedia(q).matches); };
+  window.gemelos_info = function () {
+    var d = document, de = d.documentElement;
+    return JSON.stringify({
+      tactil: mm("(pointer: coarse)") || (("ontouchstart" in window) && !mm("(any-pointer: fine)")),
+      puede_completa: !!(de.requestFullscreen || de.webkitRequestFullscreen),
+      completa: !!(d.fullscreenElement || d.webkitFullscreenElement)
+    });
+  };
+  window.gemelos_vibrar = function () {
+    try { if (navigator.vibrate) navigator.vibrate(15); } catch (e) {}
+  };
+  // botón de pantalla completa: el navegador solo la permite dentro del propio toque,
+  // así que el toque se mira aquí (posición del botón en fracciones del cuadro del juego)
+  window.gemelos_boton_pc = null;
+  var ultimo = 0;
+  function alternar(ev) {
+    var b = window.gemelos_boton_pc, cv = document.getElementById("canvas");
+    if (!b || !cv) return;
+    var p = ev.changedTouches ? ev.changedTouches[0] : ev;
+    var r = cv.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    var dx = p.clientX - (r.left + b[0] * r.width), dy = p.clientY - (r.top + b[1] * r.height);
+    if (dx * dx + dy * dy > Math.pow(b[2] * r.width, 2)) return;
+    var ahora = Date.now();
+    if (ahora - ultimo < 600) return;
+    ultimo = ahora;
+    var d = document, de = d.documentElement;
+    try {
+      if (d.fullscreenElement || d.webkitFullscreenElement) {
+        (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+      } else {
+        var pr = (de.requestFullscreen || de.webkitRequestFullscreen).call(de);
+        var girar = function () {
+          try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock("landscape").catch(function () {}); } catch (e) {}
+        };
+        if (pr && pr.then) pr.then(girar).catch(function () {}); else girar();
+      }
+    } catch (e) {}
+  }
+  window.addEventListener("touchend", alternar, true);
+  window.addEventListener("mouseup", alternar, true);
+})();
+"""
+
+
+def leer_estado_web():
+    """Pregunta al navegador si es táctil y si está en pantalla completa (cada medio segundo)."""
+    try:
+        import platform
+        ESTADO_WEB.update(json.loads(str(platform.window.gemelos_info())))
+    except Exception:
+        pass
+
+
+def publicar_boton_pc(juego):
+    """Le dice al navegador dónde está el botón de pantalla completa (o que no se ve)."""
+    try:
+        import platform
+        if juego.ver_boton_pantalla_completa():
+            bx, by, r = juego.BOTON_PC
+            x0, y0, ex, ey, W, H = VISTA
+            pos = [round((x0 + bx * ex) / W, 4), round((y0 + by * ey) / H, 4), round((r + 10) * ex / W, 4)]
+        else:
+            pos = None
+        if pos != getattr(publicar_boton_pc, "ultimo", "nada"):
+            publicar_boton_pc.ultimo = pos
+            platform.window.eval("window.gemelos_boton_pc = %s;" % json.dumps(pos))
+    except Exception:
+        pass
+
+
+def vibrar_web():
+    if EN_WEB:
+        try:
+            import platform
+            platform.window.gemelos_vibrar()
+        except Exception:
+            pass
+
+
+def _girar(puntos, ang, cx, cy, t):
+    c, s_ = math.cos(ang), math.sin(ang)
+    return [(cx + (x * c - y * s_) * t, cy + (x * s_ + y * c) * t) for x, y in puntos]
+
+
+def _poligono(s, color, puntos, borde=(25, 25, 40)):
+    pygame.draw.polygon(s, color, puntos)
+    pygame.draw.polygon(s, borde, puntos, 2)
+
+
+def dibujar_icono(s, icono, cx, cy, t):
+    """Iconos de los botones táctiles, dibujados con pygame (t = tamaño)."""
+    blanco, amarillo, oscuro = (250, 250, 250), (255, 214, 60), (25, 25, 40)
+    flecha = [(1, 0), (0.1, -0.85), (0.1, -0.38), (-0.9, -0.38), (-0.9, 0.38), (0.1, 0.38), (0.1, 0.85)]
+    angulos = {"der": 0, "abajo": math.pi / 2, "izq": math.pi, "arriba": -math.pi / 2,
+               "saltar": -math.pi / 2, "agachar": math.pi / 2}
+    if icono in angulos:
+        dy = -0.12 * t if icono == "saltar" else 0
+        _poligono(s, amarillo if icono == "saltar" else blanco, _girar(flecha, angulos[icono], cx, cy + dy, t * 0.95))
+        if icono == "saltar":
+            pygame.draw.line(s, blanco, (cx - t * 0.7, cy + t * 0.98), (cx + t * 0.7, cy + t * 0.98), 4)
+    elif icono == "jugar":
+        _poligono(s, amarillo, [(cx - t * 0.55, cy - t * 0.85), (cx + t * 0.9, cy), (cx - t * 0.55, cy + t * 0.85)])
+    elif icono == "pausa":
+        for dx in (-0.38, 0.38):
+            r = pygame.Rect(0, 0, int(t * 0.42), int(t * 1.5))
+            r.center = (cx + dx * t, cy)
+            pygame.draw.rect(s, blanco, r, border_radius=3)
+            pygame.draw.rect(s, oscuro, r, 2, border_radius=3)
+    elif icono == "modo":           # Diego (rojo) y José (verde)
+        for dx, col in ((-0.45, (220, 50, 50)), (0.45, (60, 175, 75))):
+            x = cx + dx * t
+            pygame.draw.circle(s, (255, 214, 170), (int(x), int(cy - t * 0.25)), int(t * 0.36))
+            pygame.draw.circle(s, oscuro, (int(x), int(cy - t * 0.25)), int(t * 0.36), 2)
+            pygame.draw.rect(s, col, (x - t * 0.4, cy - t * 0.72, t * 0.8, t * 0.26), border_radius=4)
+            pygame.draw.rect(s, col, (x - t * 0.36, cy + t * 0.18, t * 0.72, t * 0.62), border_radius=5)
+    elif icono == "espada":
+        a = math.pi / 4
+        _poligono(s, (215, 230, 255), _girar([(-0.15, 0.3), (-0.15, -0.8), (0, -1.05), (0.15, -0.8), (0.15, 0.3)], a, cx, cy, t))
+        _poligono(s, amarillo, _girar([(-0.55, 0.28), (0.55, 0.28), (0.55, 0.46), (-0.55, 0.46)], a, cx, cy, t))
+        _poligono(s, (130, 80, 40), _girar([(-0.11, 0.46), (0.11, 0.46), (0.11, 0.86), (-0.11, 0.86)], a, cx, cy, t))
+    elif icono == "bazuca":
+        a = -0.35
+        _poligono(s, (255, 140, 30), _girar([(0.78, -0.3), (1.12, -0.48), (1.0, -0.12), (1.2, 0), (1.0, 0.12),
+                                             (1.12, 0.48), (0.78, 0.3)], a, cx, cy, t))
+        _poligono(s, (120, 150, 95), _girar([(-0.95, -0.24), (0.62, -0.24), (0.62, 0.24), (-0.95, 0.24)], a, cx, cy, t))
+        _poligono(s, (70, 90, 60), _girar([(0.55, -0.33), (0.8, -0.33), (0.8, 0.33), (0.55, 0.33)], a, cx, cy, t))
+        _poligono(s, (70, 90, 60), _girar([(-0.15, 0.24), (0.08, 0.24), (0.08, 0.62), (-0.15, 0.62)], a, cx, cy, t))
+    elif icono == "energia":
+        _poligono(s, amarillo, [(cx + t * 0.18, cy - t), (cx - t * 0.6, cy + t * 0.12), (cx - t * 0.04, cy + t * 0.12),
+                                (cx - t * 0.22, cy + t), (cx + t * 0.6, cy - t * 0.16), (cx + t * 0.04, cy - t * 0.16)])
+    elif icono == "bomba":
+        pygame.draw.line(s, (200, 170, 120), (cx + t * 0.3, cy - t * 0.35), (cx + t * 0.55, cy - t * 0.75), 4)
+        pygame.draw.circle(s, (30, 30, 40), (int(cx - t * 0.08), int(cy + t * 0.15)), int(t * 0.66))
+        pygame.draw.circle(s, blanco, (int(cx - t * 0.08), int(cy + t * 0.15)), int(t * 0.66), 2)
+        pygame.draw.circle(s, (150, 150, 170), (int(cx - t * 0.3), int(cy - t * 0.08)), int(t * 0.15))
+        for k in range(8):
+            ang = k * math.pi / 4
+            l = t * (0.32 if k % 2 else 0.2)
+            pygame.draw.line(s, (255, 150, 30), (cx + t * 0.6, cy - t * 0.82),
+                             (cx + t * 0.6 + math.cos(ang) * l, cy - t * 0.82 + math.sin(ang) * l), 3)
+    elif icono == "puno":
+        guante = pygame.Rect(0, 0, int(t * 1.35), int(t * 1.05))
+        guante.center = (cx + t * 0.05, cy - t * 0.12)
+        pygame.draw.rect(s, (220, 45, 50), guante, border_radius=int(t * 0.42))
+        pygame.draw.rect(s, oscuro, guante, 2, border_radius=int(t * 0.42))
+        pygame.draw.ellipse(s, (240, 75, 75), (cx - t * 0.78, cy - t * 0.12, t * 0.6, t * 0.48))
+        pygame.draw.ellipse(s, oscuro, (cx - t * 0.78, cy - t * 0.12, t * 0.6, t * 0.48), 2)
+        for k in range(3):
+            x = cx - t * 0.12 + k * t * 0.27
+            pygame.draw.line(s, (150, 25, 30), (x, cy - t * 0.62), (x, cy - t * 0.3), 2)
+        pygame.draw.rect(s, blanco, (cx - t * 0.42, cy + t * 0.42, t * 0.95, t * 0.4), border_radius=4)
+        pygame.draw.rect(s, oscuro, (cx - t * 0.42, cy + t * 0.42, t * 0.95, t * 0.4), 2, border_radius=4)
+    elif icono == "especial":
+        puntas = []
+        for k in range(10):
+            ang = -math.pi / 2 + k * math.pi / 5
+            l = 1.0 if k % 2 == 0 else 0.45
+            puntas.append((cx + math.cos(ang) * l * t, cy + math.sin(ang) * l * t + t * 0.05))
+        _poligono(s, amarillo, puntas, (230, 110, 20))
+    elif icono in ("completa", "salir_completa"):
+        l, d = t * 0.45, t * 0.85
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                x, y = cx + sx * d, cy + sy * d
+                if icono == "completa":
+                    pts = [(x - sx * l, y), (x, y), (x, y - sy * l)]
+                else:
+                    x, y = cx + sx * d * 0.35, cy + sy * d * 0.35
+                    pts = [(x + sx * l, y), (x, y), (x, y + sy * l)]
+                pygame.draw.lines(s, blanco, False, pts, 3)
+
+
+def dibujar_boton_tactil(s, cx, cy, r, icono, apretado, etiqueta, fuente):
+    """Botón redondo semitransparente, con borde blanco, sombra, icono y etiqueta debajo."""
+    rr = int(r * (0.88 if apretado else 1.0))
+    m = r + 10
+    capa = pygame.Surface((m * 2, m * 2), pygame.SRCALPHA)
+    c = (m, m)
+    pygame.draw.circle(capa, (0, 0, 0, 80), (m + 3, m + 4), rr)                  # sombra
+    if apretado:
+        pygame.draw.circle(capa, (255, 220, 90, 90), c, rr + 7)                 # brillo alrededor
+    pygame.draw.circle(capa, (255, 205, 60, 175) if apretado else (22, 22, 38, 120), c, rr)
+    pygame.draw.circle(capa, (255, 255, 255, 40), (m, m - rr // 3), int(rr * 0.62))   # reflejo arriba
+    pygame.draw.circle(capa, (255, 255, 255, 235), c, rr, 3)
+    s.blit(capa, (cx - m, cy - m))
+    dibujar_icono(s, icono, cx, cy, rr * 0.5)
+    if etiqueta and fuente:
+        img = fuente.render(etiqueta, True, (255, 255, 255))
+        sombra = fuente.render(etiqueta, True, (0, 0, 0))
+        y = cy + r + 1 if cy + r + 18 <= ALTO else cy + r - 16
+        rect = img.get_rect(midtop=(cx, y))
+        rect.clamp_ip(pygame.Rect(2, 0, ANCHO - 4, ALTO))
+        for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1), (2, 2)):
+            s.blit(sombra, rect.move(dx, dy))
+        s.blit(img, rect)
+
+
+def quitar_pantalla_de_carga():
+    """Avisa a la página (plantilla.tmpl) de que el juego ya se ve."""
+    try:
+        import platform
+        platform.window.eval("window.gemelos_en_marcha && window.gemelos_en_marcha();")
+    except Exception:
+        pass
 
 
 def estado_audio_web():
@@ -4321,6 +4609,11 @@ async def main():
     reloj = pygame.time.Clock()
     aviso("3 creando el juego")
     juego = Juego()
+    if EN_WEB:
+        leer_estado_web()
+        if ESTADO_WEB["tactil"]:
+            juego.tactil = True         # en móvil/tablet los botones salen desde el principio
+        aviso("pantalla táctil: %s" % ("sí" if ESTADO_WEB["tactil"] else "no"))
     aviso("4 juego listo, empieza el bucle")
     seguir = True
     cuadros = 0
@@ -4328,7 +4621,8 @@ async def main():
         cuadros += 1
         if cuadros == 30:
             aviso("5 ya van 30 fotogramas")
-        if cuadros == 90 and getattr(juego.sonido, "pendiente", False):
+        # la música se genera mientras aún se ve la pantalla de carga (tarda unos segundos)
+        if cuadros == 3 and getattr(juego.sonido, "pendiente", False):
             juego.sonido.pendiente = False
             aviso("6 generando la música")
             try:
@@ -4337,12 +4631,19 @@ async def main():
                 aviso("error en la música: %r" % e)
             aviso("7 música lista (%s) · audio del navegador: %s"
                   % (", ".join(juego.sonido.musicas) or "ninguna", estado_audio_web()))
+        if EN_WEB and cuadros == 4:
+            quitar_pantalla_de_carga()
         for ev in pygame.event.get():
             if not juego.evento_raton_o_dedo(ev) and not EN_WEB:
                 seguir = False
         juego.actualizar()
         juego.dibujar(pantalla)
         if EN_WEB:
+            if cuadros % 30 == 0:
+                leer_estado_web()
+                if ESTADO_WEB["tactil"]:
+                    juego.tactil = True
+                publicar_boton_pc(juego)
             if cuadros % 60 == 0:           # por si se gira la tablet o cambia la ventana
                 agrandar_lienzo()
                 tam = forma_del_lienzo()
